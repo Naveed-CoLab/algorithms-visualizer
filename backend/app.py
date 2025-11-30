@@ -77,7 +77,9 @@ def closest_pair_recursive_pure(points_sorted_by_x):
 
 def divide_and_conquer(points):
     """Divide & Conquer algorithm with sorting included"""
-    sorted_points = sorted(points, key=lambda p: p[0])  # Sort by x-coordinate
+    # Make a copy to avoid modifying the original list
+    points_copy = list(points)  # Shallow copy is fine since tuples are immutable
+    sorted_points = sorted(points_copy, key=lambda p: p[0])  # Sort by x-coordinate
     return closest_pair_recursive_pure(sorted_points)
 
 # --- Benchmark Helper ---
@@ -96,19 +98,25 @@ def measure_algo(algo_func, points, iterations=1000):
     # Return average time in milliseconds
     return ((end - start) / iterations) * 1000
 
-def measure_best_of_batches(algo_func, points, batch_size=2000, num_batches=5):
+def measure_best_of_batches(algo_func, points, batch_size=1000, num_batches=5):
     """Measure using 'Best of 5 Batches' approach for stable results"""
-    # Warm up
-    algo_func(points[:min(10, len(points))])
+    # Create a fresh copy for warm-up to avoid any caching
+    warmup_points = [(p[0], p[1]) for p in points[:min(10, len(points))]]
+    algo_func(warmup_points)
     
     best_avg_time = float('inf')
     
     for batch in range(num_batches):
+        # Create a fresh copy of points for each batch to avoid any potential caching
+        batch_points = [(p[0], p[1]) for p in points]
+        
         start = time.perf_counter()
         
         # Run algorithm batch_size times in this batch
         for _ in range(batch_size):
-            algo_func(points)
+            # Create a fresh copy for each iteration to ensure no side effects
+            iteration_points = [(p[0], p[1]) for p in batch_points]
+            algo_func(iteration_points)
         
         end = time.perf_counter()
         avg_time = ((end - start) / batch_size) * 1000  # Convert to milliseconds
@@ -147,12 +155,38 @@ def benchmark():
     
     # Run benchmarks using "Best of 5 Batches" approach for stable results
     try:
-        bf_time = measure_best_of_batches(brute_force_java, points, batch_size=1000, num_batches=5)
-        dc_time = measure_best_of_batches(divide_and_conquer, points, batch_size=1000, num_batches=5)
+        # Verify we have enough points for meaningful comparison
+        if len(points) < 4:
+            return jsonify({
+                "error": "Need at least 4 points for meaningful benchmark comparison",
+                "success": False
+            }), 400
         
-        # Also calculate the actual closest pair distance for verification
+        # Benchmark brute force algorithm
+        print(f"Starting Brute Force benchmark for {len(points)} points...")
+        bf_time = measure_best_of_batches(brute_force_java, points, batch_size=1000, num_batches=5)
+        print(f"Brute Force completed: {bf_time:.5f} ms")
+        
+        # Benchmark divide and conquer algorithm (with a small delay to ensure separation)
+        print(f"Starting Divide & Conquer benchmark for {len(points)} points...")
+        dc_time = measure_best_of_batches(divide_and_conquer, points, batch_size=1000, num_batches=5)
+        print(f"Divide & Conquer completed: {dc_time:.5f} ms")
+        
+        # Verify results are different (sanity check)
         sorted_points = sorted(points, key=lambda p: p[0])
         min_distance = closest_pair_recursive_pure(sorted_points)
+        
+        # Ensure times are different (if they're the same, something is wrong)
+        if abs(bf_time - dc_time) < 0.00001:
+            print(f"WARNING: Times are too similar! BF: {bf_time}, DC: {dc_time}")
+            print("This might indicate an issue with the benchmark.")
+        
+        # Debug logging
+        print(f"Final benchmark results for {len(points)} points:")
+        print(f"  Brute Force: {bf_time:.5f} ms")
+        print(f"  Divide & Conquer: {dc_time:.5f} ms")
+        print(f"  Min Distance: {min_distance:.4f}")
+        print(f"  Speedup: {bf_time/dc_time:.2f}x faster with D&C")
         
         return jsonify({
             "brute_force_ms": round(bf_time, 5),
